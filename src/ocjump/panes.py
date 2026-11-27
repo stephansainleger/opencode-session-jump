@@ -116,12 +116,20 @@ def split_pane_title(title: str) -> tuple[str, bool]:
 def match_session(pane: Pane, sessions: Iterable[Session], by_id: dict[str, Session]) -> str | None:
     """Resolve the session id displayed by ``pane``, or ``None`` if ambiguous.
 
-    Tier 1 uses the plugin-published ``@oc_session_id``.  Tier 2 matches the
-    (possibly truncated) pane title against titles of sessions in the same
-    working directory; the match is accepted only when exactly one candidate
-    exists, so an ambiguous title degrades to ``None`` instead of guessing.
+    Tier 1 uses the plugin-published ``@oc_session_id``, but only on a pane that
+    still looks like an OpenCode TUI (``OC | `` title). A stray option can
+    otherwise outlive its TUI — an OpenCode 1 server started in an unrelated
+    pane, for instance — and hijack a jump to a pane that no longer shows the
+    session. Tier 2 matches the (possibly truncated) pane title against titles
+    of sessions in the same working directory; the match is accepted only when
+    exactly one candidate exists, so an ambiguous title degrades to ``None``
+    instead of guessing.
     """
-    if pane.bound_session_id and pane.bound_session_id in by_id:
+    if (
+        pane.bound_session_id
+        and pane.bound_session_id in by_id
+        and pane.title.startswith(TITLE_PREFIX)
+    ):
         return pane.bound_session_id
     body, truncated = split_pane_title(pane.title)
     if not body:

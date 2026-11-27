@@ -7,8 +7,9 @@ OpenCode session and, on selection, either **jumps** to the tmux pane already
 displaying that session or **opens** it in a dedicated new tmux session.
 
 The live state (`working` / `waiting` / `done` / `error`) is published by a
-dedicated OpenCode plugin, `plugin/oc-state.js`, which writes tmux pane options
-(`@oc_session_id`, `@oc_state`, `@oc_state_at`). `ocjump` reads those options.
+dedicated OpenCode plugin, `plugin/oc-state/`, whose TUI part writes tmux pane
+options (`@oc_session_id`, `@oc_state`, `@oc_state_at`). `ocjump` reads those
+options.
 
 ## Commands
 
@@ -20,7 +21,7 @@ ocjump --list --json         # NDJSON listing
 
 PYTHONPATH=src python -m unittest discover -s tests -v   # unit + integration tests
 ruff check .                              # lint (docstrings enforced via D rules)
-node --check plugin/oc-state.js           # syntax-check the companion plugin
+node --check plugin/oc-state/tui.js       # syntax-check the companion plugin
 ```
 
 ## Working procedure
@@ -31,7 +32,7 @@ root:
 ```bash
 ruff check .
 PYTHONPATH=src python -m unittest discover -s tests
-node --check plugin/oc-state.js
+for file in plugin/oc-state/*.js; do node --check "$file"; done
 ```
 
 Run this block after **every** batch of edits and before writing any summary.
@@ -105,8 +106,14 @@ optimizing (`time opencode session delete <bogus>`).
   styles carry a semantic *role* (`success`, `warning`…) that a palette
   resolves. The default palette mirrors OpenCode's TUI theme; `ansi` is the
   truecolor-free fallback.
-- `plugin/oc-state.js` uses the OpenCode 2 plugin API: its default export is
-  `{ id, setup }`, and `setup` subscribes through `ctx.event.subscribe()` and
-  returns an abort cleanup. The event vocabulary is the plugin's only coupling
-  to OpenCode, so a change there must be reflected in `WAITING_STATES`,
-  `TERMINAL_STATES` and `WORKING_EVENTS`.
+- `plugin/oc-state/` is an OpenCode 2 plugin in two parts. `index.js` (server)
+  publishes nothing: sessions run in a shared server, whose environment belongs
+  to the pane the daemon was started in, so only the TUI knows its own pane.
+  `tui.js` is the part that matters: it runs in the TUI process, uses
+  `$TMUX_PANE`, reads the displayed session from `ui.router.current()`, ignores
+  events from other sessions, and returns a cleanup that stops its poll timer
+  and unsubscribes. A single-file plugin can only be a server part, so the
+  plugin must stay a directory (`index.js` + `tui.js`) for the TUI part to
+  load. The event vocabulary is the plugin's only coupling to OpenCode, so a
+  change there must be reflected in `plugin/oc-state/state.js`
+  (`WAITING_STATES`, `TERMINAL_STATES`, `WORKING_EVENTS`).

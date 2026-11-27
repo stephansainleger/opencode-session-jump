@@ -85,6 +85,14 @@ class MatchSessionTest(unittest.TestCase):
             panes.match_session(_pane("OC | other", bound="ses_b"), sessions, by_id), "ses_b"
         )
 
+    def test_bound_id_on_a_foreign_pane_is_ignored(self) -> None:
+        """A stale option on a pane that is not a TUI must not win."""
+        sessions = [_session("ses_a", "Hello")]
+        by_id = {s.session_id: s for s in sessions}
+        self.assertIsNone(
+            panes.match_session(_pane("OpenCode", bound="ses_a"), sessions, by_id)
+        )
+
     def test_unique_truncated_title_in_same_dir(self) -> None:
         """A truncated title matching one session in the same dir resolves."""
         sessions = [_session("ses_a", "Hello world"), _session("ses_b", "Other", "/q")]

@@ -45,7 +45,8 @@ cd opencode-session-jump
 `install.sh` is idempotent. It creates:
 
 - `~/.local/bin/ocjump` — a shim running `python3 -m ocjump` from this checkout.
-- `~/.config/opencode/plugins/oc-state.js` — the live-state plugin.
+- `~/.config/opencode/plugins/oc-state/` — the live-state plugin directory
+  (OpenCode resolves its server and TUI parts from that directory).
 
 Add the tmux binding to `~/.tmux.conf`, then reload (`prefix` + `r`):
 
@@ -55,7 +56,8 @@ bind j display-popup -E -w 80% -h 75% 'ocjump'
 
 Any free prefix key works; `bind -n M-o ...` gives a prefix-less trigger.
 
-Restart OpenCode so the plugin loads (plugins are read at startup).
+Restart OpenCode if the pane options stay empty: plugins are read at startup and
+reloaded when the plugin directory changes.
 
 ## Uninstall
 
@@ -64,7 +66,7 @@ Restart OpenCode so the plugin loads (plugins are read at startup).
 ```
 
 `uninstall.sh` removes exactly what the installer created: the
-`~/.local/bin/ocjump` shim and the `oc-state.js` plugin symlink (a real file
+`~/.local/bin/ocjump` shim and the `oc-state` plugin symlink (a real directory
 placed there by hand is left alone). Your `~/.config/ocjump/config.ini` and the
 checkout itself are untouched. Then drop the `bind j …` line from
 `~/.tmux.conf`, reload tmux (`prefix` + `r`) and restart OpenCode.
@@ -72,7 +74,7 @@ checkout itself are untouched. Then drop the `bind j …` line from
 In short, the manual equivalent is just:
 
 ```sh
-rm -f ~/.local/bin/ocjump ~/.config/opencode/plugins/oc-state.js
+rm -f ~/.local/bin/ocjump ~/.config/opencode/plugins/oc-state
 ```
 
 ## Usage
@@ -190,7 +192,7 @@ because a tmux popup inherits the *server* PATH which frequently omits
 | `error`     | the last turn ended in an error                   |
 | `unknown`   | no live pane / plugin not loaded (historical row) |
 
-State is live: it is written to the tmux pane by `plugin/oc-state.js` as the
+State is live: it is written to the tmux pane by `plugin/oc-state/` as the
 session runs. Historical sessions that are not open in any pane show
 `unknown`; `ocjump` deliberately does not guess a live state from the database.
 
@@ -204,7 +206,7 @@ are ordered timestamp first, then the common keys:
 | `updated`   | UTC float (s)     | last session update                      |
 | `session_id`| string            | `ses_…` identifier                       |
 | `state`     | string            | live state (see above), empty if unbound |
-| `state_at`  | UTC float or null | when the state was last published        |
+| `state_at`  | UTC float or null | when the state last changed              |
 | `pane_id`   | string            | tmux pane id (`%NN`), empty if unbound   |
 | `title`     | string            | session title (raw, no archive marker)   |
 | `directory` | string            | session working directory                |
@@ -292,7 +294,10 @@ are not listed. Previews use `session_message` for v2 sessions and fall back to
 Each OpenCode TUI sets its pane title to `OC | <session title>`. `ocjump`
 resolves the displayed session in three tiers, in order:
 
-1. the plugin-published `@oc_session_id` pane option (authoritative);
+1. the plugin-published `@oc_session_id` pane option (authoritative), trusted
+   only on a pane that still looks like a TUI (`OC | …` title) — an option left
+   behind by a process that no longer displays the session cannot hijack a
+   jump;
 2. a (possibly truncated) title-prefix match restricted to sessions in the
    same working directory — accepted only when exactly one candidate exists;
 3. otherwise the row is simply shown as unbound.
@@ -301,23 +306,39 @@ Ambiguity degrades to "unbound" rather than to a wrong jump.
 
 ### Live-state plugin
 
-`plugin/oc-state.js` uses the OpenCode 2 plugin API and writes three tmux pane
-options on the pane running the TUI:
+`plugin/oc-state/` is an OpenCode 2 plugin in two parts:
 
-- `@oc_state` — one of `working`, `waiting-permission`, `waiting-question`,
-  `done`, `error`;
-- `@oc_session_id` — the current session id;
-- `@oc_state_at` — epoch seconds of the last transition.
+- `index.js` — the server part. It publishes nothing: OpenCode 2 runs every
+  session in a shared server, whose environment belongs to the pane that daemon
+  was started in, so a server part cannot know which TUI displays which
+  session. It exists because the loader discovers a plugin through its server
+  part, and the TUI only loads the `tui` part of the plugins its server loads.
+- `tui.js` — the TUI part. It runs inside the TUI process, so it owns
+  `$TMUX_PANE`, reads the displayed session from `ui.router.current()`, and
+  writes three pane options:
 
-The plugin is a no-op outside tmux. It subscribes to OpenCode's event API
-directly, so an OpenCode event-API change may require updating it.
+  - `@oc_state` — one of `working`, `waiting-permission`, `waiting-question`,
+    `done`, `error`;
+  - `@oc_session_id` — the session this pane displays;
+  - `@oc_state_at` — epoch milliseconds of the last transition.
+
+  Events belonging to another session are ignored, so several TUIs attached to
+  the same server never fight over one pane. The state starts from the session
+  status and is refined by the event stream (`permission.asked`,
+  `form.created`, `session.execution.failed`, …). Leaving the session view
+  clears the options; the plugin is a no-op outside tmux.
+
+The event vocabulary lives in `state.js`, the plugin's only coupling to
+OpenCode, so an event-API change requires updating that table alone.
 
 ## Development
 
 ```sh
 ruff check .                                   # lint (docstrings enforced)
 PYTHONPATH=src python -m unittest discover -s tests -v
-node --check plugin/oc-state.js
+node --check plugin/oc-state/index.js
+node --check plugin/oc-state/state.js
+node --check plugin/oc-state/tui.js
 ```
 
 The suite mixes unit tests with real integration tests: a throwaway tmux

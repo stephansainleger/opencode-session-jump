@@ -1,9 +1,10 @@
 """Live-state vocabulary shared by the picker and its companion plugin.
 
-The live state of a session is published by ``plugin/oc-state.js`` into the
-tmux pane options ``@oc_state`` / ``@oc_state_at``.  This module is the single
-owner of the raw values the plugin writes and of their human presentation, so
-the two sides can be kept in lockstep.
+The live state of a session is published by the TUI part of the companion
+plugin (``plugin/oc-state/tui.js``) into the tmux pane options ``@oc_state`` /
+``@oc_state_at``.  This module is the single owner of the raw values the plugin
+writes and of their human presentation, so the two sides can be kept in
+lockstep.
 """
 
 from __future__ import annotations
